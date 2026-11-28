@@ -186,7 +186,7 @@ fun TimepieceApp(startTab: String?) {
                 PanelDivider()
                 var dsn by remember { mutableIntStateOf(tp0.getInt("defSnooze", 10)) }
                 Column(Modifier.padding(16.dp, 10.dp)) { Text("New alarms snooze for", style = MaterialTheme.typography.labelLarge)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(0, 5, 10, 15, 20).forEach { v -> Chip(if (v == 0) "No snooze" else "$v min", dsn == v, { dsn = v; tp0.edit().putInt("defSnooze", v).apply() }) } } }
+                    Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(0, 5, 10, 15, 20).forEach { v -> Chip(if (v == 0) "No snooze" else "$v min", dsn == v, { dsn = v; tp0.edit().putInt("defSnooze", v).apply() }) } } }
                 PanelDivider()
                 var dh by remember { mutableIntStateOf(tp0.getInt("defHour", 7)) }
                 Column(Modifier.padding(16.dp, 10.dp)) { Text("New alarms start at ${dh}:00", style = MaterialTheme.typography.labelLarge); Slider(dh.toFloat(), { dh = it.toInt() }, valueRange = 0f..23f, steps = 22, onValueChangeFinished = { tp0.edit().putInt("defHour", dh).apply() }) }
@@ -202,7 +202,7 @@ fun TimepieceApp(startTab: String?) {
             Panel(title = "While an alarm rings") {
                 var ringMin by remember { mutableIntStateOf(tp.getInt("ringMin", 10)) }
                 Column(Modifier.padding(16.dp, 10.dp)) { Text("An alarm rings for up to", style = MaterialTheme.typography.labelLarge)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(1, 2, 5, 10, 15, 30).forEach { v -> Chip("$v min", ringMin == v, { ringMin = v; tp.edit().putInt("ringMin", v).apply() }) } } }
+                    Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(1, 2, 5, 10, 15, 30).forEach { v -> Chip("$v min", ringMin == v, { ringMin = v; tp.edit().putInt("ringMin", v).apply() }) } } }
                 PanelDivider()
                 var autoSn by remember { mutableStateOf(tp.getBoolean("autoSnooze", true)) }
                 SwitchRow("Snooze by itself if nobody answers", autoSn, { autoSn = it; tp.edit().putBoolean("autoSnooze", it).apply() }, icon = WonderIcons.Snooze, tint = Color(0xFFE39A12), help = "If an alarm rings for a while and you do not touch it, it snoozes on its own and rings again later instead of stopping for good.")
@@ -215,7 +215,7 @@ fun TimepieceApp(startTab: String?) {
                 PanelDivider()
                 var vib by remember { mutableIntStateOf(tp.getInt("vibPattern", 0)) }
                 Column(Modifier.padding(16.dp, 10.dp)) { Text("Vibration pattern", style = MaterialTheme.typography.labelLarge)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("Steady", "Fast", "Heartbeat", "Long").forEachIndexed { i, n -> Chip(n, vib == i, { vib = i; tp.edit().putInt("vibPattern", i).apply() }) } } }
+                    Row(Modifier.scrollRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("Steady", "Fast", "Heartbeat", "Long").forEachIndexed { i, n -> Chip(n, vib == i, { vib = i; tp.edit().putInt("vibPattern", i).apply() }) } } }
             }
             Panel(title = "More") {
                 ListRow("Weekly wake-up", subtitle = "A different time for each day, made in one go", icon = WonderIcons.Event, tint = Color(0xFFE5483C), chevron = true, onClick = { weekly = true })
@@ -883,7 +883,7 @@ private fun StopwatchTab() {
     if (current > names.lastIndex) current = 0
     var naming by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().scrollRow().padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             names.forEachIndexed { i, n -> Chip(n, i == current, { current = i; meta.edit().putInt("current", i).apply() }, WonderIcons.Timer) }
             Chip("Add", false, { naming = true }, WonderIcons.Add)
             if (names.size > 1) Chip("Remove", false, {
