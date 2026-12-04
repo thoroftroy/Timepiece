@@ -244,7 +244,9 @@ fun TimepieceApp(startTab: String?) {
     ) {
         when (tab) {
             "alarms" -> AlarmsTab(alarms, onEdit = { editAlarm = it }, onToggle = { a, on ->
-                val n = a.copy(enabled = on, skipUntil = 0); alarms[alarms.indexOf(a)] = n; saveAlarms(); Clocks.schedule(context, n); if (on) needPermissions()
+                // Look the alarm up by id: a swipe can hand back a copy from before an edit, which is no longer in the list.
+                val i = alarms.indexOfFirst { it.id == a.id }; if (i < 0) return@AlarmsTab
+                val n = alarms[i].copy(enabled = on, skipUntil = 0); alarms[i] = n; saveAlarms(); Clocks.schedule(context, n); if (on) needPermissions()
                 if (!on) { RingService.ringing?.let { r -> if (r.second == a.id) RingService.stop(context) }; Clocks.cancelSnooze(context, a.id, a.label) }
             }, onUpdate = { n -> val i = alarms.indexOfFirst { it.id == n.id }; if (i >= 0) { alarms[i] = n; saveAlarms(); Clocks.schedule(context, n) } },
                 onDelete = { a -> Clocks.cancel(context, a); alarms.removeAll { it.id == a.id }; saveAlarms(); RingService.ringing?.let { r -> if (r.second == a.id) RingService.stop(context) } },

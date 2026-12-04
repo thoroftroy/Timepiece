@@ -1,5 +1,9 @@
 # Timepiece changelog
 
+## v0.7.5
+
+- Fixed a crash when switching an alarm on or off right after swiping another one away
+
 ## v0.7.4
 
 - Fixed the thin bright horizontal lines across the moving background: the strips of light were drawn overlapping by a pixel, so every strip edge showed. They now meet exactly and fade smoothly
