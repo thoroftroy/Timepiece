@@ -111,6 +111,7 @@ fun TimepieceApp(startTab: String?) {
     var addCity by remember { mutableStateOf(false) }
     var editAlarm by remember { mutableStateOf<Alarm?>(null) }
     var newTimer by remember { mutableStateOf(false) }
+    var editTimer by remember { mutableStateOf<CountdownTimer?>(null) }
     var importing by remember { mutableStateOf(false) }
     val alarms = remember { mutableStateListOf<Alarm>().apply { addAll(Clocks.alarms(context)) } }
     val timers = remember { mutableStateListOf<CountdownTimer>().apply { addAll(Clocks.timers(context)) } }
@@ -251,7 +252,7 @@ fun TimepieceApp(startTab: String?) {
             }, onUpdate = { n -> val i = alarms.indexOfFirst { it.id == n.id }; if (i >= 0) { alarms[i] = n; saveAlarms(); Clocks.schedule(context, n) } },
                 onDelete = { a -> Clocks.cancel(context, a); alarms.removeAll { it.id == a.id }; saveAlarms(); RingService.ringing?.let { r -> if (r.second == a.id) RingService.stop(context) } },
                 onRestore = { a -> alarms.add(a); alarms.sortBy { it.hour * 60 + it.minute }; saveAlarms(); Clocks.schedule(context, a) })
-            "timer" -> TimersTab(timers, onNew = { newTimer = true }, save = { saveTimers() })
+            "timer" -> TimersTab(timers, onNew = { newTimer = true }, save = { saveTimers() }, onEdit = { editTimer = it })
             "stopwatch" -> StopwatchTab()
             else -> WorldTab(onAdd = { addCity = true })
         }
@@ -282,10 +283,21 @@ fun TimepieceApp(startTab: String?) {
         }
         alarms.sortBy { it.hour * 60 + it.minute }; saveAlarms(); needPermissions(); importing = false; ClockImport.stop()
     }
-    if (newTimer) TimerSetup(onDismiss = { newTimer = false }) { label, ms ->
-        val t = CountdownTimer((timers.maxOfOrNull { it.id } ?: 0) + 1, label, ms, endAt = System.currentTimeMillis() + ms, remainingMs = ms)
+    if (newTimer) TimerEditor(null, onDismiss = { newTimer = false }) { label, ms, snd, sndName ->
+        val t = CountdownTimer((timers.maxOfOrNull { it.id } ?: 0) + 1, label, ms, endAt = System.currentTimeMillis() + ms, remainingMs = ms, sound = snd, soundName = sndName)
         timers.add(t); saveTimers(); Clocks.scheduleTimer(context, t); needPermissions(); newTimer = false
     }
+    editTimer?.let { old -> TimerEditor(old, onDismiss = { editTimer = null }) { label, ms, snd, sndName ->
+        val i = timers.indexOfFirst { it.id == old.id }
+        if (i >= 0) {
+            val cur = timers[i]
+            var n = cur.copy(label = label, sound = snd, soundName = sndName)
+            // A new length starts it over from the new time (running timers keep running, paused ones wait at the new time).
+            if (ms != cur.durationMs) n = n.copy(durationMs = ms, remainingMs = ms, endAt = if (cur.running) System.currentTimeMillis() + ms else 0L)
+            timers[i] = n; saveTimers(); Clocks.scheduleTimer(context, n)
+        }
+        editTimer = null
+    } }
 }
 
 fun untilText(at: Long): String {
@@ -491,6 +503,13 @@ private fun AlarmsTab(alarms: List<Alarm>, onEdit: (Alarm) -> Unit, onToggle: (A
     var snoozeEdits by remember { mutableIntStateOf(0) }
     val snoozed = remember(snoozeTick / 5_000, snoozeEdits) { Clocks.snoozes(context).filterValues { it > System.currentTimeMillis() } }
     val fmtTime = { at: Long -> java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at)) }
+    // ⋮ › Sound: change just the sound, without going through the whole editor.
+    var soundFor by remember { mutableStateOf<Alarm?>(null) }
+    soundFor?.let { a ->
+        WonderDialog(onDismissRequest = { AlarmSounds.stopPreview(); soundFor = null }, title = { Text("Sound for " + a.label.ifBlank { "%d:%02d alarm".format(a.hour, a.minute) }) }, text = {
+            Panel { SoundRows(a.sound, a.soundName) { u, n -> val n2 = a.copy(sound = u, soundName = n); soundFor = n2; onUpdate(n2) } }
+        }, confirmButton = { TextButton(onClick = { AlarmSounds.stopPreview(); soundFor = null }) { Text("Done") } })
+    }
     LazyColumn(Modifier.fillMaxSize(), state = rememberTabTopList(), contentPadding = PaddingValues(16.dp)) {
         if (snoozed.isNotEmpty()) item(key = "snoozed") {
             Panel(Modifier.padding(bottom = 12.dp), title = "Snoozed") {
@@ -546,7 +565,7 @@ private fun AlarmsTab(alarms: List<Alarm>, onEdit: (Alarm) -> Unit, onToggle: (A
                             Text("%d:%02d".format(h, a.minute), style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light, fontSize = 42.sp), color = if (a.enabled) p.text else p.secondaryText)
                             if (!is24) Text(if (a.hour < 12) " AM" else " PM", style = MaterialTheme.typography.titleMedium, color = p.secondaryText, modifier = Modifier.padding(bottom = 6.dp))
                         }
-                        Text(listOf(a.label, repeatLabel(a)).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = p.secondaryText)
+                        Text(listOf(a.label, repeatLabel(a), a.soundName.takeIf { it.isNotBlank() }?.let { "♪ $it" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = p.secondaryText)
                         if (a.note.isNotBlank()) Text(a.note, style = MaterialTheme.typography.bodySmall, color = p.secondaryText.copy(alpha = .8f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         snoozed[a.id]?.let { at -> Text("Snoozed until ${fmtTime(at)}", style = MaterialTheme.typography.labelSmall, color = Color(0xFFE39A12)) }
                         if (skipping) Text("Skipping until " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(nextTrigger(a))) + " · tap and hold to resume",
@@ -566,11 +585,12 @@ private fun AlarmsTab(alarms: List<Alarm>, onEdit: (Alarm) -> Unit, onToggle: (A
                     }, leadingIcon = { Icon(WonderIcons.Bedtime, null) })
                     DropdownMenuItem({ Text("Duplicate") }, { menu = false; onEdit(a.copy(id = (alarms.maxOfOrNull { it.id } ?: 0) + 1)) }, leadingIcon = { Icon(WonderIcons.ContentCopy, null) })
                     DropdownMenuItem({ Text("Edit") }, { menu = false; onEdit(a) }, leadingIcon = { Icon(WonderIcons.Edit, null) })
+                    DropdownMenuItem({ Text("Sound") }, { menu = false; soundFor = a }, leadingIcon = { Icon(WonderIcons.MusicNote, null) })
                 }
             }
             }
         }}
-        item { Text("Tap an alarm to edit it. Use ⋮ to skip the next ring or pause it for today; it switches back on by itself.", Modifier.padding(6.dp, 10.dp),
+        item { Text("Tap an alarm to edit it. Use ⋮ to change its sound, skip the next ring or pause it for today; it switches back on by itself.", Modifier.padding(6.dp, 10.dp),
             style = MaterialTheme.typography.bodySmall, color = p.secondaryText) }
     }
 }
@@ -593,6 +613,43 @@ fun tomorrowFirstEvent(c: Context): Pair<String, Long>? {
     }.getOrNull()
 }
 
+/** The three ways to pick a ringing sound (the phone's sounds, Wonderdesk's own, or any music file), for alarms and timers alike. */
+@Composable
+fun SoundRows(sound: String, soundName: String, defaultName: String = "Default alarm sound", onPick: (String, String) -> Unit) {
+    val context = LocalContext.current
+    val ringtone = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        @Suppress("DEPRECATION")
+        val uri = r.data?.getParcelableExtra<Uri>(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        if (r.resultCode == android.app.Activity.RESULT_OK) onPick(uri?.toString() ?: "", uri?.let { android.media.RingtoneManager.getRingtone(context, it)?.getTitle(context) } ?: "")
+    }
+    val custom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            onPick(uri.toString(), context.displayName(uri))
+        }
+    }
+    var pickBuiltIn by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { AlarmSounds.stopPreview() } }
+    if (pickBuiltIn) WonderDialog(onDismissRequest = { AlarmSounds.stopPreview(); pickBuiltIn = false }, title = { Text("Wonderdesk sounds") }, text = {
+        Panel { AlarmSounds.all.forEachIndexed { i, t ->
+            if (i > 0) PanelDivider()
+            ListRow(t.name, subtitle = t.blurb, icon = WonderIcons.MusicNote, tint = Color(0xFF16A085), selected = AlarmSounds.nameOf(sound) == t.name,
+                onClick = { onPick(AlarmSounds.uri(context, t.id).toString(), t.name); AlarmSounds.play(context, t.id) })
+        } }
+    }, confirmButton = { TextButton(onClick = { AlarmSounds.stopPreview(); pickBuiltIn = false }) { Text("Done") } })
+    ListRow("Sound", subtitle = soundName.ifBlank { defaultName }, icon = WonderIcons.MusicNote, tint = Color(0xFFE5483C), chevron = true, onClick = {
+        ringtone.launch(Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER)
+            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALARM or android.media.RingtoneManager.TYPE_RINGTONE)
+            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, sound.takeIf { it.isNotBlank() }?.let(Uri::parse)))
+    })
+    PanelDivider()
+    ListRow("Wonderdesk sounds", subtitle = AlarmSounds.nameOf(sound) ?: "Aqua Drop, Glass Bell, Sunrise and more", icon = WonderIcons.MusicNote, tint = Color(0xFF16A085), chevron = true, onClick = { pickBuiltIn = true })
+    PanelDivider()
+    ListRow("Use a music file", subtitle = "Pick any song or sound on your phone", icon = WonderIcons.UploadFile, tint = Color(0xFF8E44AD), chevron = true, onClick = { custom.launch(arrayOf("audio/*")) })
+    if (sound.isNotBlank()) { PanelDivider(); ListRow("Back to the default sound", icon = WonderIcons.Undo, tint = Color(0xFF7A7F87), onClick = { AlarmSounds.stopPreview(); onPick("", "") }) }
+}
+
 @Composable
 private fun AlarmEditor(a: Alarm, isNew: Boolean, onDismiss: () -> Unit, onSave: (Alarm) -> Unit, onDelete: () -> Unit) {
     val context = LocalContext.current
@@ -612,30 +669,7 @@ private fun AlarmEditor(a: Alarm, isNew: Boolean, onDismiss: () -> Unit, onSave:
     var snooze by remember { mutableIntStateOf(a.snoozeMinutes) }
     var sound by remember { mutableStateOf(a.sound) }
     var soundName by remember { mutableStateOf(a.soundName) }
-    val ringtone = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        @Suppress("DEPRECATION")
-        val uri = r.data?.getParcelableExtra<Uri>(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-        if (r.resultCode == android.app.Activity.RESULT_OK) {
-            sound = uri?.toString() ?: ""
-            soundName = uri?.let { android.media.RingtoneManager.getRingtone(context, it)?.getTitle(context) } ?: ""
-        }
-    }
-    val custom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            sound = uri.toString(); soundName = context.displayName(uri)
-        }
-    }
     var pickDate by remember { mutableStateOf(false) }
-    var pickBuiltIn by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { AlarmSounds.stopPreview() } }
-    if (pickBuiltIn) WonderDialog(onDismissRequest = { AlarmSounds.stopPreview(); pickBuiltIn = false }, title = { Text("Wonderdesk sounds") }, text = {
-        Panel { AlarmSounds.all.forEachIndexed { i, t ->
-            if (i > 0) PanelDivider()
-            ListRow(t.name, subtitle = t.blurb, icon = WonderIcons.MusicNote, tint = Color(0xFF16A085), selected = AlarmSounds.nameOf(sound) == t.name,
-                onClick = { sound = AlarmSounds.uri(context, t.id).toString(); soundName = t.name; AlarmSounds.play(context, t.id) })
-        } }
-    }, confirmButton = { TextButton(onClick = { AlarmSounds.stopPreview(); pickBuiltIn = false }) { Text("Done") } })
     WonderDialog(onDismissRequest = onDismiss, title = { Text(if (isNew) "New alarm" else "Edit alarm") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             @OptIn(ExperimentalMaterial3Api::class)
@@ -669,16 +703,7 @@ private fun AlarmEditor(a: Alarm, isNew: Boolean, onDismiss: () -> Unit, onSave:
                 else -> Text("Rings once, then switches off.", style = MaterialTheme.typography.bodySmall, color = p.secondaryText)
             }
             Panel {
-                ListRow("Sound", subtitle = soundName.ifBlank { "Default alarm sound" }, icon = WonderIcons.MusicNote, tint = Color(0xFFE5483C), chevron = true, onClick = {
-                    ringtone.launch(Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER)
-                        .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALARM or android.media.RingtoneManager.TYPE_RINGTONE)
-                        .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                        .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, sound.takeIf { it.isNotBlank() }?.let(Uri::parse)))
-                })
-                PanelDivider()
-                ListRow("Wonderdesk sounds", subtitle = AlarmSounds.nameOf(sound) ?: "Aqua Drop, Glass Bell, Sunrise and more", icon = WonderIcons.MusicNote, tint = Color(0xFF16A085), chevron = true, onClick = { pickBuiltIn = true })
-                PanelDivider()
-                ListRow("Use a music file", subtitle = "Pick any song or sound on your phone", icon = WonderIcons.UploadFile, tint = Color(0xFF8E44AD), chevron = true, onClick = { custom.launch(arrayOf("audio/*")) })
+                SoundRows(sound, soundName) { u, n -> sound = u; soundName = n }
                 PanelDivider()
                 SwitchRow("Gradually louder", gradual, { gradual = it }, icon = WonderIcons.VolumeUp, tint = Color(0xFF1E7FE8), help = "This alarm starts softly and rises to full volume over about half a minute.")
                 PanelDivider()
@@ -720,7 +745,7 @@ private fun hms(ms: Long, tenths: Boolean = false): String {
 }
 
 @Composable
-private fun TimersTab(timers: MutableList<CountdownTimer>, onNew: () -> Unit, save: () -> Unit) {
+private fun TimersTab(timers: MutableList<CountdownTimer>, onNew: () -> Unit, save: () -> Unit, onEdit: (CountdownTimer) -> Unit = {}) {
     val context = LocalContext.current
     val p = wonderPalette()
     val now = tickingNow(250)
@@ -751,7 +776,7 @@ private fun TimersTab(timers: MutableList<CountdownTimer>, onNew: () -> Unit, sa
             val left = t.remaining(now)
             val frac = if (t.durationMs > 0) left.toFloat() / t.durationMs else 0f
             Panel {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.clickable { onEdit(t) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(110.dp), contentAlignment = Alignment.Center) {
                         Canvas(Modifier.fillMaxSize()) {
                             drawArc(p.separator, 0f, 360f, false, style = Stroke(10.dp.toPx()))
@@ -761,7 +786,11 @@ private fun TimersTab(timers: MutableList<CountdownTimer>, onNew: () -> Unit, sa
                     }
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(t.label.ifBlank { hms(t.durationMs) + " timer" }, style = MaterialTheme.typography.titleMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(t.label.ifBlank { hms(t.durationMs) + " timer" }, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium)
+                            Icon(WonderIcons.Edit, "Edit timer", Modifier.padding(start = 6.dp).size(16.dp), tint = p.secondaryText)
+                        }
+                        if (t.soundName.isNotBlank()) Text("♪ " + t.soundName, style = MaterialTheme.typography.labelSmall, color = p.secondaryText, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Text(when { left == 0L -> "Done"; t.running -> "Ends " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(t.endAt)); else -> "Paused" },
                             style = MaterialTheme.typography.bodySmall, color = p.secondaryText)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -781,6 +810,7 @@ private fun TimersTab(timers: MutableList<CountdownTimer>, onNew: () -> Unit, sa
             }
         }}
         item { WButton("New timer", onNew, Modifier.fillMaxWidth(), icon = WonderIcons.Add) }
+        item { Text("Tap a timer to change its time, name or sound.", Modifier.padding(6.dp, 0.dp), style = MaterialTheme.typography.bodySmall, color = p.secondaryText) }
     }
 }
 
@@ -791,16 +821,20 @@ private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, des
         contentAlignment = Alignment.Center) { Icon(icon, desc, tint = if (primary) p.onAccent else p.text, modifier = Modifier.size(22.dp)) }
 }
 
+/** Makes a timer, or changes one: its time, name and sound. [existing] is null for a new timer. */
 @Composable
-private fun TimerSetup(onDismiss: () -> Unit, onStart: (String, Long) -> Unit) {
-    var h by remember { mutableIntStateOf(0) }
-    var m by remember { mutableIntStateOf(0) }
-    var s by remember { mutableIntStateOf(0) }
-    var label by remember { mutableStateOf("") }
+private fun TimerEditor(existing: CountdownTimer?, onDismiss: () -> Unit, onDone: (label: String, ms: Long, sound: String, soundName: String) -> Unit) {
+    val start = (existing?.durationMs ?: 0L) / 1000
+    var h by remember { mutableIntStateOf((start / 3600).toInt()) }
+    var m by remember { mutableIntStateOf((start % 3600 / 60).toInt()) }
+    var s by remember { mutableIntStateOf((start % 60).toInt()) }
+    var label by remember { mutableStateOf(existing?.label.orEmpty()) }
+    var sound by remember { mutableStateOf(existing?.sound.orEmpty()) }
+    var soundName by remember { mutableStateOf(existing?.soundName.orEmpty()) }
     val p = wonderPalette()
     val total = h * 3600L + m * 60L + s
-    WonderDialog(onDismissRequest = onDismiss, title = { Text("New timer") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    WonderDialog(onDismissRequest = onDismiss, title = { Text(if (existing == null) "New timer" else "Edit timer") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Wheel(h, 0..23, "hours") { h = it }; Text(":", style = MaterialTheme.typography.headlineMedium)
                 Wheel(m, 0..59, "min") { m = it }; Text(":", style = MaterialTheme.typography.headlineMedium)
@@ -814,9 +848,12 @@ private fun TimerSetup(onDismiss: () -> Unit, onStart: (String, Long) -> Unit) {
                 Chip("Clear", false, { h = 0; m = 0; s = 0 })
             }
             Field(label, { label = it.take(40) }, "Label (optional)")
+            Panel { SoundRows(sound, soundName, defaultName = "Default timer sound") { u, n -> sound = u; soundName = n } }
+            if (existing != null && existing.running && total * 1000L != existing.durationMs)
+                Text("Changing the time starts the timer again from the new time.", style = MaterialTheme.typography.bodySmall, color = p.secondaryText)
         }
-    }, confirmButton = { TextButton(enabled = total > 0, onClick = { onStart(label.trim(), total * 1000L) }) { Text("Start", color = if (total > 0) p.accent else p.secondaryText) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+    }, confirmButton = { TextButton(enabled = total > 0, onClick = { AlarmSounds.stopPreview(); onDone(label.trim(), total * 1000L, sound, soundName) }) { Text(if (existing == null) "Start" else "Save", color = if (total > 0) p.accent else p.secondaryText) } },
+        dismissButton = { TextButton(onClick = { AlarmSounds.stopPreview(); onDismiss() }) { Text("Cancel") } })
 }
 
 /** A number wheel: scroll or fling to pick, or tap the middle number to type one. */

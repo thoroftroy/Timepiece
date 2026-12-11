@@ -136,9 +136,9 @@ class RingService : Service() {
     companion object {
         const val ACTION_STOP = "dev.wonderdesk.timepiece.STOP_RING"
 
-        fun start(c: Context, kind: String, id: Int, label: String, alarm: Alarm?) {
+        fun start(c: Context, kind: String, id: Int, label: String, alarm: Alarm?, timerSound: String? = null) {
             val i = Intent(c, RingService::class.java).putExtra(Clocks.EXTRA_KIND, kind).putExtra(Clocks.EXTRA_ID, id).putExtra("label", label)
-                .putExtra("sound", alarm?.sound ?: c.getSharedPreferences("timepiece", Context.MODE_PRIVATE).getString("timer_sound", "").orEmpty())
+                .putExtra("sound", alarm?.sound ?: timerSound ?: c.getSharedPreferences("timepiece", Context.MODE_PRIVATE).getString("timer_sound", "").orEmpty())
                 .putExtra("gradual", alarm?.gradual ?: false).putExtra("vibrate", alarm?.vibrate ?: true)
             runCatching { c.startForegroundService(i) }
         }

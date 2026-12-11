@@ -43,12 +43,15 @@ data class Alarm(
     }
 }
 
-data class CountdownTimer(val id: Int, val label: String, val durationMs: Long, val endAt: Long = 0L, val remainingMs: Long = durationMs) {
+data class CountdownTimer(val id: Int, val label: String, val durationMs: Long, val endAt: Long = 0L, val remainingMs: Long = durationMs,
+                          /** This timer's own sound (blank = the timer sound from settings, else the phone's alarm sound). */
+                          val sound: String = "", val soundName: String = "") {
     val running get() = endAt > 0
     fun remaining(now: Long = System.currentTimeMillis()) = if (running) (endAt - now).coerceAtLeast(0) else remainingMs
-    fun toJson() = JSONObject().put("id", id).put("label", label).put("duration", durationMs).put("endAt", endAt).put("remaining", remainingMs)
+    fun toJson() = JSONObject().put("id", id).put("label", label).put("duration", durationMs).put("endAt", endAt).put("remaining", remainingMs).put("sound", sound).put("soundName", soundName)
     companion object {
-        fun from(o: JSONObject) = CountdownTimer(o.getInt("id"), o.optString("label"), o.getLong("duration"), o.optLong("endAt"), o.optLong("remaining", o.getLong("duration")))
+        fun from(o: JSONObject) = CountdownTimer(o.getInt("id"), o.optString("label"), o.getLong("duration"), o.optLong("endAt"), o.optLong("remaining", o.getLong("duration")),
+            o.optString("sound"), o.optString("soundName"))
     }
 }
 
@@ -305,13 +308,15 @@ class RingReceiver : BroadcastReceiver() {
             c.getSystemService(NotificationManager::class.java).cancel(Clocks.UPCOMING_BASE + id)
             if (!a.repeating) Clocks.saveAlarms(c, list.map { if (it.id == id) it.copy(enabled = false, date = -1) else it }) else Clocks.schedule(c, a, System.currentTimeMillis() + 61_000L)
         }
+        var timerSound: String? = null
         if (kind == "timer") {
             val list = Clocks.timers(c)
+            timerSound = list.find { it.id == id }?.sound?.takeIf { it.isNotBlank() }
             Clocks.saveTimers(c, list.map { if (it.id == id) it.copy(endAt = 0L, remainingMs = it.durationMs) else it })
             dev.wonderdesk.shared.refreshWidgets(c, TimerWidget::class.java)
         }
         val alarm = Clocks.alarms(c).find { it.id == id }
-        RingService.start(c, baseKind, id, label, if (baseKind == "alarm") alarm else null)
+        RingService.start(c, baseKind, id, label, if (baseKind == "alarm") alarm else null, timerSound)
     }
 
     companion object {
