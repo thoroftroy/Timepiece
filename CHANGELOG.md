@@ -5,6 +5,7 @@
 - **Edit timers.** Tap a timer to change its time, name or sound. A new length starts it over from the new time; a paused timer stays paused
 - **A sound for each timer.** New and edited timers can ring with a phone sound, a Wonderdesk sound or any music file, the same choices alarms have. The timer shows its sound under its name
 - **Change an alarm's sound in two taps.** An alarm's ⋮ menu has Sound, which opens just the sound choices, no need to go through the whole editor. Alarms with their own sound show it under the time, and "Back to the default sound" undoes a choice
+- Double-tap a word in any text box to select it, like everywhere else on the phone. Before, a double tap only moved the cursor
 
 ## v0.7.5
 
