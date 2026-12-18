@@ -492,7 +492,7 @@ private fun AlarmsTab(alarms: List<Alarm>, onEdit: (Alarm) -> Unit, onToggle: (A
     SceneMoodEffect(alarmMood(alarms, clockNow))
     val calendarPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val firstEvent = remember(alarms.size) { tomorrowFirstEvent(context) }
-    if (alarms.isEmpty() && firstEvent == null) {
+    if (alarms.isEmpty() && firstEvent == null && undo == null) {
         EmptyState("No alarms", "Alarms ring at the time you choose, even when Timepiece is closed. Already have alarms in your phone's Clock app? Tap ⤓ above to bring them over.",
             action = { WButton("New alarm", { onEdit(newAlarm(context, 1)) }, icon = WonderIcons.Add, kind = ButtonKind.Primary) })
         return

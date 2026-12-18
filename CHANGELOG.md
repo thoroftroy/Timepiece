@@ -1,5 +1,10 @@
 # Timepiece changelog
 
+## v0.8.2
+
+- **Swiping a row works every time.** A second swipe on the same row could repeat the first action instead of the one shown, and a row brought back after swiping it away could stay hidden. A shorter swipe is enough now, and a quick swipe is no longer taken for a tap. Swiping an alarm off and then on again is the clearest case
+- Deleting your only alarm offers Undo too
+
 ## v0.8.1
 
 - Double-tap a word in any text box to select it, like everywhere else on the phone. Before, a double tap only moved the cursor
